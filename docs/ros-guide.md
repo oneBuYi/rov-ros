@@ -1,67 +1,184 @@
 # 常用命令速查
 
-## 环境加载
+ **《ROV 上位机部署与marros配置操作说明》**。
 
-```bash
-source /opt/ros/foxy/setup.bash
-source install/setup.bash
-```
+---
 
-## SSL 证书（HTTPS）
+# ROV 上位机部署与配置操作说明
 
-File System Access API（Web 上位机的文件夹选择功能）要求安全上下文（HTTPS 或 localhost）。
-从其他电脑远程访问时必须启用 HTTPS，需要生成自签名证书。**证书只需生成一次**，有效期 10 年。
+**适用设备**：LubanCat 4 (RK3588) / Ubuntu 22.04 / ROS 2 Humble
+**默认工作空间**：`/home/cat/rov-ros`
+**用户名**：`cat`
 
-```bash
-# 生成自签名 SSL 证书
-mkdir -p src/rov_gcs/rov_gcs/backend/certs
-openssl req -x509 -newkey rsa:2048 \
-  -keyout src/rov_gcs/rov_gcs/backend/certs/key.pem \
-  -out src/rov_gcs/rov_gcs/backend/certs/cert.pem \
-  -days 3650 -nodes \
-  -subj "/CN=rov-gcs"
-```
+---
 
-> **注意**：`*.pem` 已加入 `.gitignore`，`git clone` 后需重新生成。`colcon build` 会将证书随包一起安装。
+## 任务一：Node.js 环境配置与前端构建
+**目的**：准备前端构建环境，并编译 Vue 代码。
 
-## 构建
+### 步骤：
+1. **安装 NVM（Node 版本管理器）**：
+   ```bash
+   curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+   source ~/.bashrc
+   ```
+2. **安装 Node.js LTS 版本**：
+   ```bash
+   nvm install --lts
+   nvm alias default 'lts/*'
+   ```
+3. **设置 NPM 镜像（可选，需代理时可不设）**：
+   ```bash
+   npm config set registry https://registry.npmmirror.com
+   ```
+4. **编译前端代码**：
+   ```bash
+   cd ~/rov-ros/src/rov_gcs/rov_gcs/frontend
+   npm install
+   npm run build
+   ```
 
-```bash
-# 构建前端（如修改了 Vue 代码）
-# npm run build 生成带哈希文件名，必须再执行 colcon build 才能同步到 install 目录
-cd src/rov_gcs/rov_gcs/frontend && npm run build && cd /home/jetson/whj/rov-ros && colcon build --packages-select rov_gcs --symlink-install
+---
 
-# 如果 colcon build 报 "No such file or directory"，是因 install 残留了旧软链接，清掉 dist 重构建
-rm -rf install/rov_gcs/share/rov_gcs/frontend/dist/* && colcon build --packages-select rov_gcs --symlink-install
+## 任务二：ROS 2 工作空间编译
+**目的**：将前端生成的 `dist` 静态文件同步至 ROS 2 的 `install` 目录。
 
-# 合并版：先清 dist（避免旧软链接残留），再构建，一条命令覆盖两种场景
-rm -rf install/rov_gcs/share/rov_gcs/frontend/dist/* && cd src/rov_gcs/rov_gcs/frontend && npm run build && cd /home/jetson/whj/rov-ros && colcon build --packages-select rov_gcs --symlink-install
+### 步骤：
+1. **回到工作空间根目录**：
+   ```bash
+   cd ~/rov-ros
+   ```
+2. **执行 colcon 编译（使用软链接模式，方便调试）**：
+   ```bash
+   colcon build --packages-select rov_gcs --symlink-install
+   ```
+3. **加载环境变量**：
+   ```bash
+   source install/setup.bash
+   ```
 
-# 清理重新构建
-rm -rf build/ install/ log/ && colcon build --symlink-install && source install/setup.bash
+---
 
-# 构建指定包
-colcon build --packages-select rov_msgs --symlink-install && source install/setup.bash
-colcon build --packages-select rov_control --symlink-install && source install/setup.bash
-colcon build --packages-select rov_gcs --symlink-install && source install/setup.bash
-colcon build --packages-select rov_bringup --symlink-install && source install/setup.bash
-colcon build --packages-select rov_grid --symlink-install && source install/setup.bash
-colcon build --packages-select rov_sensor --symlink-install && source install/setup.bash
-```
+## 任务三：Web 上位机 Python 依赖安装
+**目的**：安装 FastAPI 和 Uvicorn，解决后端启动报错问题。
 
-## 启动
+### 步骤：
+1. **绕过代理直连官方源安装依赖**：
+   ```bash
+   unset http_proxy https_proxy all_proxy
+   pip3 install fastapi "uvicorn[standard]" -i https://pypi.org/simple --no-proxy
+   ```
 
-```bash
-# 启动完整系统（MAVROS + 控制节点）
-source install/setup.bash && ros2 launch rov_bringup rov.launch.py
+---
 
-# 启动 Web 上位机（rosbridge + FastAPI）
-source install/setup.bash && ros2 launch rov_gcs gcs.launch.py
+## 任务四：飞控硬件连接 (MAVROS)
+**目的**：解决飞控串口权限问题，并正确启动 MAVROS 节点。
 
-# 浏览器打开（HTTPS，首次需接受自签名证书警告）
-# https://192.168.137.100:8000
-```
+### 步骤：
+1. **解决串口权限（永久生效）**：
+   ```bash
+   sudo usermod -aG dialout cat
+   ```
+   > **注意**：执行后必须彻底重启板子或重新登录 SSH 才会生效。
+   > 临时生效可用 `sudo chmod 666 /dev/ttyACM0`。
+2. **启动 MAVROS 节点**（指定端口和波特率）：
+   ```bash
+   ros2 run mavros mavros_node --ros-args -p fcu_url:="serial:///dev/ttyACM0:115200" -p gcs_url:="udp-b://@0.0.0.0:14551" -p system_id:=255 -p component_id:=190
+   ```
 
+---
+
+## 任务五：解决代理干扰与网络通信
+**目的**：解决后端 `gcs_backend` 提示 `rosbridge not available` 的报错。
+
+### 步骤：
+1. **在启动上位机前，必须清空终端代理**：
+   ```bash
+   unset http_proxy https_proxy all_proxy
+   export NO_PROXY=localhost,127.0.0.1
+   ```
+2. **VS Code 端口转发访问**：直接访问 VS Code 自动转发的 `http://localhost:8000`。
+3. **局域网 IP 访问**：确保电脑浏览器没有开启全局代理，或者将 `192.168.137.x` 加入代理白名单。
+
+---
+
+## 任务六：生成 HTTPS 证书（安全上下文）
+**目的**：为了支持上位机的“文件系统访问（如选文件夹）”功能，必须使用 HTTPS。
+
+### 步骤：
+1. **生成自签名证书**（有效期10年）：
+   ```bash
+   cd ~/rov-ros
+   mkdir -p src/rov_gcs/rov_gcs/backend/certs
+   openssl req -x509 -newkey rsa:2048 \
+     -keyout src/rov_gcs/rov_gcs/backend/certs/key.pem \
+     -out src/rov_gcs/rov_gcs/backend/certs/cert.pem \
+     -days 3650 -nodes \
+     -subj "/CN=rov-gcs"
+   ```
+2. **确认证书是否生成**。
+ls -l ~/rov-ros/src/rov_gcs/rov_gcs/backend/certs/
+如果看到文件说明没问题
+3. **浏览器访问**：输入 `https://192.168.137.100:8000`，点击“高级” -> “继续前往”。
+
+---
+
+## 任务七：配置开机自启动（Systemd 守护进程）
+**目的**：板子通电连网后，自动在后台启动上位机服务，无需手动敲命令。
+
+### 步骤：
+1. **创建启动脚本 `/home/cat/start_gcs.sh`**：
+   ```bash
+   cat << 'EOF' > /home/cat/start_gcs.sh
+   #!/bin/bash
+   export NO_PROXY=localhost,127.0.0.1
+   source /opt/ros/humble/setup.bash
+   cd /home/cat/rov-ros
+   source install/setup.bash
+   ros2 launch rov_gcs gcs.launch.py
+   EOF
+   chmod +x /home/cat/start_gcs.sh
+   ```
+2. **创建系统服务文件 `/etc/systemd/system/rov_gcs.service`**：
+   ```bash
+   sudo tee /etc/systemd/system/rov_gcs.service > /dev/null << 'EOF'
+   [Unit]
+   Description=ROV GCS Web Application
+   After=network.target
+
+   [Service]
+   Type=simple
+   User=cat
+   WorkingDirectory=/home/cat/rov-ros
+   ExecStart=/home/cat/start_gcs.sh
+   Restart=on-failure
+   RestartSec=5
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+   ```
+3. **激活并启动服务**：
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable rov_gcs.service
+   sudo systemctl start rov_gcs.service
+   ```
+
+---
+
+
+## 💡 附：日常维护与排错速查表
+
+| 场景 | 操作命令 |
+| :--- | :--- |
+| **查看服务状态** | `sudo systemctl status rov_gcs.service` |
+| **重启上位机服务**（修改前端或代码后） | `sudo systemctl restart rov_gcs.service` |
+| **停止服务** | `sudo systemctl stop rov_gcs.service` |
+| **查看实时后台报错日志** | `journalctl -u rov_gcs.service -f` |
+| **临时清理代理** | `unset http_proxy https_proxy all_proxy` |
+| **给串口临时赋权** | `sudo chmod 666 /dev/ttyACM0` |
+
+*(以后遇到问题，对照这个文档排查，90%的坑都能直接避开！)*
 ### 单独启动各个组件
 
 ```bash

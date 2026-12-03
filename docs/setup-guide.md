@@ -9,7 +9,7 @@
 1. [硬件概述](#1-硬件概述)
 2. [系统要求](#2-系统要求)
 3. [网络问题](#3-网络问题)
-4. [ROS2 Foxy 安装](#4-ros2-foxy-安装)
+4. [ROS2 安装](#4-ros2-安装)
 5. [MAVROS 安装](#5-mavros-安装)
 6. [cv_bridge 编译安装](#6-cv_bridge-编译安装)
 7. [创建工作空间并克隆项目](#7-创建工作空间并克隆项目)
@@ -24,10 +24,10 @@
 
 | 硬件 | 型号/说明 |
 |------|----------|
-| 机载计算机 | NVIDIA Jetson Nano（4 GB） |
+| 机载计算机 |  LubanCat4-RK3588（4 GB） |
 | 飞控 | Pixhawk（运行 ArduSub 固件） |
 | 机体 | BlueROV2 或兼容机架 |
-| 连接方式 | Pixhawk 通过串口（USB-TTL）连接至 Jetson Nano，波特率 115200 |
+| 连接方式 | Pixhawk 通过串口（USB-TTL）连接至 LubanCat4-RK3588，波特率 115200 |
 
 ### 系统数据流
 
@@ -48,21 +48,17 @@ Pixhawk/ArduSub → MAVROS → /mavros/global_position/rel_alt（高度）
 
 | 平台 | 系统 | 说明 |
 |------|------|------|
-| Jetson Nano | Ubuntu 20.04（JetPack 4.x 社区移植镜像） | 机载计算机 |
-| 虚拟机（VMware） | Ubuntu 20.04 | 开发/测试环境 |
+| LubanCat4-RK3588 | Ubuntu 22.04 | 机载计算机 |
+| 虚拟机（VMware） | Ubuntu 22.04 | 开发/测试环境 |
 
-### 2.1 Jetson Nano 烧录 Ubuntu 20.04
+### 2.1 LubanCat4-RK3588 烧录 Ubuntu 22.04
 
-Jetson Nano 官方支持 Ubuntu 18.04（JetPack 4.x），但 ROS2 Foxy 需要 Ubuntu 20.04。推荐使用社区移植镜像。
+LubanCat4-RK3588 官方的镜像资源和烧录教程在线文档网站是https://doc.embedfire.com/linux/rk3588/quick_start/zh/latest/quick_start/flash1_img/flash1_img.html
 
 **手动烧录镜像**
 
-```bash
-# 1. 从 NVIDIA 官网下载 Jetson Nano 的 Ubuntu 20.04 镜像
-# 2. 使用 balenaEtcher 或 dd 写入 microSD 卡（至少 64 GB）
-# 3. 插入 microSD 卡到 Jetson Nano 并上电
-```
-
+注意：镜像资源在1.1.4linux镜像章节。烧录选择Ubuntu22.04，在4.1.2章节
+           检查网线是否正常（重要！）
 ### 2.2 虚拟机环境（VMware）
 
 如果使用 VMware 虚拟机作为开发环境，需安装 open-vm-tools 以启用剪贴板共享、拖放文件、窗口自适应等功能：
@@ -90,8 +86,11 @@ sudo apt install -y open-vm-tools open-vm-tools-desktop
 #    ipconfig  # Windows
 #    ip addr   # Linux
 # 3. 在设备上设置代理
+# for clash
 export http_proxy=http://192.168.137.1:7897
 export https_proxy=http://192.168.137.1:7897
+export HTTP_PROXY=http://192.168.137.1:7897
+export HTTPS_PROXY=http://192.168.137.1:7897
 ```
 
 之后运行需要联网的命令时，加上 `sudo -E` 保留环境变量：
@@ -127,100 +126,38 @@ rosdep update
 
 ---
 
-## 4. ROS2 Foxy 安装
+## 4. ROS2  安装
 
-### 4.1 设置 Locale
+### 安装教程：https://blog.csdn.net/INosdfgs/article/details/147634901 第二步安装ros-humble-ros-base不是教程里的desktop。
 
-```bash
-sudo apt update && sudo apt install -y locales
-sudo locale-gen en_US en_US.UTF-8
-sudo update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
-export LANG=en_US.UTF-8
-```
-
-### 4.2 添加 ROS2 仓库
-
-```bash
-# 确保 Ubuntu Universe 仓库已启用
-sudo apt install -y software-properties-common
-sudo add-apt-repository universe
-
-# 添加 ROS2 GPG Key
-sudo apt update && sudo apt install -y curl
-sudo curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg
-
-# 添加 ROS2 仓库到 sources.list
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/ros2.list > /dev/null
-```
-
-### 4.3 安装 ROS2 Foxy 基础版
-
-```bash
-sudo apt update
-sudo apt install -y ros-foxy-ros-base
-```
-
-### 4.4 安装 Python 依赖
-
-```bash
-sudo apt install -y python3-rosdep python3-colcon-common-extensions
-```
-
-### 4.5 初始化 rosdep
-
-```bash
-sudo rosdep init
-rosdep update
-```
-
-### 4.6 设置环境变量
-
-将以下内容添加到 `~/.bashrc`：
-
-```bash
-echo "source /opt/ros/foxy/setup.bash" >> ~/.bashrc
-echo "source ~/ros2_ws/install/setup.bash" >> ~/.bashrc  # 工作空间路径，按需修改
-source ~/.bashrc
-```
-
-### 4.7 验证安装
-
-```bash
-# 已安装 ros-foxy-ros-base，不包含 demo 包，用以下方式验证：
-echo $ROS_DISTRO
-# 应输出 foxy
-ros2 topic list
-# 应看到 /parameter_events 和 /rosout
-```
-
----
+验证：因为安装的是ros-humble-ros-base所以验证用这个指令：echo $ROS_DISTRO 输出humble就行
 
 ## 5. MAVROS 安装
 
 MAVROS 是 ROS 与 MAVLink 飞控（如 Pixhawk）之间的通信桥接包。
 
 ```bash
-sudo apt install -y ros-foxy-mavros ros-foxy-mavros-extras
+sudo apt install -y ros-humble-mavros ros-humble-mavros-extras
 ```
 
 ### 安装 GeographicLib 数据集（MAVROS 依赖）
 
 ```bash
 # 下载并运行安装脚本
-wget https://raw.githubusercontent.com/mavlink/mavros/master/mavros/scripts/install_geographiclib_datasets.sh
-sudo bash ./install_geographiclib_datasets.sh
+sudo /opt/ros/humble/lib/mavros/install_geographiclib_datasets.sh
+验证 ls /usr/share/GeographicLib应该能看到geoids gravity magentic这三个文件
 ```
 
 ---
 
 ## 6. cv_bridge 编译安装
 
-Jetson Nano 的 JetPack 自带 OpenCV 4.2.0（含 CUDA 优化），而 apt 安装的 ros-foxy-cv-bridge 链接的是标准 x86 编译的 OpenCV 版本，ABI 不兼容，需从源码编译。
+LubanCat4-RK3588 的 JetPack 自带 OpenCV 4.2.0（含 CUDA 优化），而 apt 安装的 ros-foxy-cv-bridge 链接的是标准 x86 编译的 OpenCV 版本，ABI 不兼容，需从源码编译。
 
 ### 6.1 卸载 apt 版本
 
 ```bash
-sudo apt remove ros-foxy-cv-bridge python3-cv-bridge
+sudo apt remove ros-humble-cv-bridge python3-cv-bridge
 ```
 
 ### 6.2 创建编译工作空间
@@ -228,12 +165,16 @@ sudo apt remove ros-foxy-cv-bridge python3-cv-bridge
 ```bash
 mkdir -p ~/cv_bridge_ws/src
 cd ~/cv_bridge_ws/src
-git clone -b foxy https://github.com/ros-perception/vision_opencv.git
+git clone -b humble https://github.com/ros-perception/vision_opencv.git（这个需要挂梯子）
+这些不需要挂梯子用的是镜像但不一定哪一个能用
+git clone -b humble https://ghproxy.com/https://github.com/ros-perception/vision_opencv.git（第一个）
+git clone -b humble https://ghproxy.net/https://github.com/ros-perception/vision_opencv.git（第二个）当时编译用的这个
+git clone -b humble https://hub.gitmirror.com/https://github.com/ros-perception/vision_opencv.git (第三个）
 ```
 
 ### 6.3 修复 OpenCV 4.x 兼容性问题
 
-问题一：`module_opencv3.cpp` 包含了 OpenCV 4 已移除的 C API 头文件：
+问题1：`module_opencv3.cpp` 包含了 OpenCV 4 已移除的 C API 头文件：
 
 ```bash
 nano ~/cv_bridge_ws/src/vision_opencv/cv_bridge/src/module_opencv3.cpp
@@ -248,114 +189,80 @@ nano ~/cv_bridge_ws/src/vision_opencv/cv_bridge/src/module_opencv3.cpp
 改为：
 
 ```cpp
-#if CV_VERSION_MAJOR < 4
-#include "opencv2/core/types_c.h"
-#endif
+//#include "opencv2/core/types_c.h"
 ```
 
-问题二：`module.hpp` 的 `import_array()` 在 Python3 下返回类型不兼容：
+问题2：需要安装colon及其常用的拓展包：
+sudo apt update
+sudo apt install python3-colcon-common-extensions
+验证是否安装完成：
+colcon --help
+显示正常帮助信息就算安装完成
 
-```bash
-nano ~/cv_bridge_ws/src/vision_opencv/cv_bridge/src/module.hpp
-```
+问题3：安装缺失的 Boost.Python 库
+sudo apt update
+sudo apt install libboost-python-dev python3-dev
 
-找到：
+问题4：安装 OpenCV 开发包
+sudo apt update
+sudo apt install -y libopencv-dev
+安装完成后，再次运行 sudo find / -name "OpenCVConfig.cmake" 2>/dev/null，正常就能看到输出了。
 
-```cpp
-static void * do_numpy_import()
-{
-  import_array();
-  return nullptr;
-}
-```
+问题5：修改cmakelist.text
+nano ~/cv_bridge_ws/src/vision_opencv/cv_bridge/CMakeLists.txt
+找到第 47 行左右（可以用方向键往下翻），有一句：
+find_package(OpenCV 3 REQUIRED)
 
-改为：
+把 3 删掉，改成：
+写成 find_package(OpenCV 4 REQUIRED) 
 
-```cpp
-static void do_numpy_import()
-{
-  if (_import_array() < 0) {
-    PyErr_Print();
-    PyErr_SetString(PyExc_ImportError, "numpy.core.multiarray failed to import");
-  }
-}
-```
+保存退出（Ctrl + O，回车，Ctrl + X）。
 
 ### 6.4 编译安装
 
 ```bash
 cd ~/cv_bridge_ws
-source /opt/ros/foxy/setup.bash
-
-colcon build \
-  --packages-select cv_bridge \
-  --cmake-args \
-    -DPYTHON_EXECUTABLE=/usr/bin/python3 \
-    -DOpenCV_DIR=/usr/lib/aarch64-linux-gnu/cmake/opencv4 \
-    -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON \
-    -DCMAKE_INSTALL_RPATH=/usr/lib/aarch64-linux-gnu
+colcon build --packages-select cv_bridge --cmake-args -DOpenCV_DIR=/usr/lib/aarch64-linux-gnu/cmake/opencv4
 ```
+成功后运行source install/setup.bash  这是加载刚刚的环境变量，运行完没反应是正常的
+把它加进 .bashrc，一劳永逸
+为了避免以后每次打开新终端都要手动 source 一次，建议把它直接写进你的配置文件里（注意这里要单独一行，千万别和之前的 source /opt/ros/humble/setup.bash 连在一行了）：
+echo "source ~/cv_bridge_ws/install/setup.bash" >> ~/.bashrc
+验证一下
+你可以输入下面这句代码，看看系统现在能不能找到 cv_bridge：
+ros2 pkg prefix cv_bridge
+应该输出/home/cat/cv-bridge-ws/install/cv-bridge
+
 
 ### 6.5 配置环境变量
 
-将以下内容添加到 `~/.bashrc`，注意顺序：
+可以直接复制下面的内容不需要一条一条复制
 
 ```bash
+# 1. 解决 ARM 平台 TLS 空间不足的问题（如果你之前没加过，可以加）
 echo "export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libGLdispatch.so.0:/usr/lib/aarch64-linux-gnu/libgomp.so.1" >> ~/.bashrc
-echo "source /opt/ros/foxy/setup.bash" >> ~/.bashrc
+
+# 2. 加载 ROS 2 环境（注意：必须是 humble）
+echo "source /opt/ros/humble/setup.bash" >> ~/.bashrc
+
+# 3. 加载你刚刚编译好的 cv_bridge（注意顺序：必须在 ROS 之后）
 echo "source ~/cv_bridge_ws/install/setup.bash" >> ~/.bashrc
+
+# 4. 使其立即生效
 source ~/.bashrc
 ```
 
-说明：
-- `LD_PRELOAD` 预加载 `libGLdispatch.so.0` 和 `libgomp.so.1`，解决 ARM 平台 static TLS 空间不足的问题（NVIDIA GStreamer 插件如 nvv4l2decoder、nvvidconv 依赖这两个库，若未预加载会加载失败）
-- `cv_bridge_ws` 需在 ROS2 之后 source，overlay 机制会优先使用自编译版本
+
 
 ### 6.6 验证
 
 ```bash
 python3 -c "from cv_bridge import CvBridge; print('ok')"
-# 应输出 ok
-
 python3 -c "import cv_bridge; print(cv_bridge.__file__)"
-# 应显示 /home/jetson/cv_bridge_ws/install/... 而非 /opt/ros/foxy/...
+应该输出：ok
+         /home/cat/cv_bridge_ws/install/cv_bridge/local/lib/python3.10/dist-packages/cv_bridge/__init__.py
 ```
 
----
-
-## 7. 创建工作空间并克隆项目
-
-### 7.1 创建工作空间目录
-
-```bash
-mkdir -p ~/ros2_ws/src
-cd ~/ros2_ws
-```
-
-### 7.2 克隆项目
-
-```bash
-# 将项目代码克隆到用户目录
-cd ~
-git clone https://gitee.com/oneBuYi/rov-ros.git
-```
-
-克隆后的目录结构应为：
-
-```
-~/
-└── rov-ros/
-    ├── src/
-    │   ├── rov_msgs/       # 自定义 ROS2 接口定义
-    │   ├── rov_control/    # 核心控制节点
-    │   ├── rov_bringup/    # 启动文件
-    │   └── rov_gcs/        # 地面站（GCS）
-    └── docs/               # 文档
-```
-
-> **说明**：本项目的四个 ROS 包（`rov_msgs`、`rov_control`、`rov_bringup`、`rov_gcs`）均在 `rov-ros/src/` 目录下。
-
----
 
 ## 8. 构建项目
 
@@ -426,12 +333,12 @@ source install/setup.bash
 
 ## 9. 硬件连接
 
-### 9.1 Pixhawk 与 Jetson Nano 连接
+### 9.1 Pixhawk 与 LubanCat4-RK3588 连接
 
-Pixhawk 通过 **TELEM2** 串口连接至 Jetson Nano：
+Pixhawk 通过 **TELEM2** 串口连接至 LubanCat4-RK3588：
 
 ```
-Pixhawk TELEM2       Jetson Nano（J41 排针）
+Pixhawk TELEM2       LubanCat4-RK3588（J41 排针）
   TX  ─────────────────→  RX（Pin 10，UART2 RX）
   RX  ─────────────────→  TX（Pin 8，UART2 TX）
   GND ─────────────────→  GND（Pin 6）
