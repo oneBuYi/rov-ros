@@ -23,8 +23,16 @@ export interface Telemetry {
   grid_current_col: number
   grid_target_row: number
   grid_target_col: number
+  target_dist: number
+  target_depth_err: number
   gain_level: number
   light_on: boolean
+  depth_kp: number
+  depth_ki: number
+  depth_kd: number
+  heading_kp: number
+  heading_ki: number
+  heading_kd: number
 }
 
 export const useTelemetryStore = defineStore('telemetry', () => {
@@ -50,8 +58,16 @@ export const useTelemetryStore = defineStore('telemetry', () => {
     grid_current_col: -1,
     grid_target_row: -1,
     grid_target_col: -1,
+    target_dist: 0,
+    target_depth_err: 0,
     gain_level: 50,
     light_on: false,
+    depth_kp: 100.0,
+    depth_ki: 40.0,
+    depth_kd: 80.0,
+    heading_kp: 80.0,
+    heading_ki: 20.0,
+    heading_kd: 40.0,
   })
 
   function updateTelemetry(data: Partial<Telemetry>) {

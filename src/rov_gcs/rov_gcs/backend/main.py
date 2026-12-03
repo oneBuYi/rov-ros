@@ -17,13 +17,15 @@ from fastapi.staticfiles import StaticFiles
 
 from .rosbridge import RosbridgeClient
 from .routes import router
-from .telemetry import store, ws_endpoint
+from .telemetry import store, ws_endpoint, start_camera_subscriber
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("gcs_backend")
+# 相机直连订阅（绕过 rosbridge，大幅降低视频延迟）
+start_camera_subscriber(store)
 
 # Global rosbridge client reference
 _rosbridge: Optional[RosbridgeClient] = None
@@ -78,11 +80,11 @@ async def _subscribe_all(rb: RosbridgeClient) -> None:
         "mavros_msgs/msg/State",
         on_mavros_state,
     )
-    await rb.subscribe(
-        "/rov/camera/image_raw/compressed",
-        "sensor_msgs/msg/CompressedImage",
-        on_camera_image,
-    )
+#     await rb.subscribe(
+#         "/rov/camera/image_raw/compressed",
+#         "sensor_msgs/msg/CompressedImage",
+#         on_camera_image,
+#     )
     # Grid topics
     await rb.subscribe(
         "/rov/grid/rows",
@@ -118,6 +120,48 @@ async def _subscribe_all(rb: RosbridgeClient) -> None:
         "/rov/grid/in_target",
         "std_msgs/msg/Bool",
         on_grid_in_target,
+    )
+    await rb.subscribe(
+        "/rov/grid/target_dist",
+        "std_msgs/msg/Float64",
+        on_grid_target_dist,
+    )
+    await rb.subscribe(
+        "/rov/grid/target_depth_err",
+        "std_msgs/msg/Float64",
+        on_grid_target_depth_err,
+    )
+    # Depth PID gains
+    await rb.subscribe(
+        "/rov/depth_ctrl/pid_kp",
+        "std_msgs/msg/Float32",
+        on_depth_kp,
+    )
+    await rb.subscribe(
+        "/rov/depth_ctrl/pid_ki",
+        "std_msgs/msg/Float32",
+        on_depth_ki,
+    )
+    await rb.subscribe(
+        "/rov/depth_ctrl/pid_kd",
+        "std_msgs/msg/Float32",
+        on_depth_kd,
+    )
+    # Heading PID gains
+    await rb.subscribe(
+        "/rov/heading_ctrl/pid_kp",
+        "std_msgs/msg/Float32",
+        on_heading_kp,
+    )
+    await rb.subscribe(
+        "/rov/heading_ctrl/pid_ki",
+        "std_msgs/msg/Float32",
+        on_heading_ki,
+    )
+    await rb.subscribe(
+        "/rov/heading_ctrl/pid_kd",
+        "std_msgs/msg/Float32",
+        on_heading_kd,
     )
 
 
@@ -204,6 +248,48 @@ def on_grid_target_col(msg: dict):
 def on_grid_in_target(msg: dict):
     """/rov/grid/in_target -> grid reached status."""
     store.update(grid_reached=bool(msg.get("data", False)))
+
+
+def on_grid_target_dist(msg: dict):
+    """/rov/grid/target_dist -> horizontal distance to target (m)."""
+    store.update(target_dist=round(msg.get("data", 0.0), 3))
+
+
+def on_grid_target_depth_err(msg: dict):
+    """/rov/grid/target_depth_err -> depth error to target (m)."""
+    store.update(target_depth_err=round(msg.get("data", 0.0), 3))
+
+
+# ----- PID gain callbacks -----
+
+def on_depth_kp(msg: dict):
+    """Store depth kp gain."""
+    store.update(depth_kp=round(msg.get("data", 0.0), 1))
+
+
+def on_depth_ki(msg: dict):
+    """Store depth ki gain."""
+    store.update(depth_ki=round(msg.get("data", 0.0), 1))
+
+
+def on_depth_kd(msg: dict):
+    """Store depth kd gain."""
+    store.update(depth_kd=round(msg.get("data", 0.0), 1))
+
+
+def on_heading_kp(msg: dict):
+    """Store heading kp gain."""
+    store.update(heading_kp=round(msg.get("data", 0.0), 1))
+
+
+def on_heading_ki(msg: dict):
+    """Store heading ki gain."""
+    store.update(heading_ki=round(msg.get("data", 0.0), 1))
+
+
+def on_heading_kd(msg: dict):
+    """Store heading kd gain."""
+    store.update(heading_kd=round(msg.get("data", 0.0), 1))
 
 
 def _update_current_grid_label():
@@ -395,9 +481,9 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="ROV GCS Backend",
     version="0.1.0",
-    lifespan=lifespan,
+    
 )
-
+app.router.lifespan_context = lifespan
 # CORS: allow browser from any origin (for development convenience)
 app.add_middleware(
     CORSMiddleware,
@@ -409,6 +495,17 @@ app.add_middleware(
 
 app.include_router(router)
 app.add_api_websocket_route("/ws", ws_endpoint)
+
+
+@app.get("/api/video/snapshot")
+async def video_snapshot():
+    """Return the latest camera frame as a single JPEG image."""
+    from fastapi.responses import Response
+
+    if store.latest_frame is None:
+        return Response(status_code=204)
+
+    return Response(content=store.latest_frame, media_type="image/jpeg")
 
 
 @app.get("/api/video/stream")
