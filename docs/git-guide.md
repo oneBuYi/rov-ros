@@ -1,12 +1,8 @@
 # Git 常用命令速查
 
-## 切换到 feature 分支
+## 切换分支
 
 ```bash
-# 新的一天，先切到自己的开发分支
-git checkout feature/gcs
-git checkout feature/grid
-git checkout feature/video
 git checkout develop
 ```
 
@@ -37,6 +33,9 @@ git commit -m "feat: description"
 
 # 跳过暂存直接提交已跟踪文件
 git commit -am "fix: description"
+
+# 合并上一次提交
+git commit --amend
 ```
 
 ## 推送
@@ -149,4 +148,14 @@ git branch -D feature/gcs
 
 # 删除远端分支
 git push origin --delete feature/gcs
+```
+
+## 查看分支
+
+```bash
+# 清理本地陈旧的远程跟踪引用
+git fetch --prune
+
+# 查看所有分支
+git branch -a
 ```
